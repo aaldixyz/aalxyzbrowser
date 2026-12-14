@@ -27,15 +27,39 @@ jobs:
           java-version: '17'
 
       - name: Configure Android SDK
+        shell: bash
         run: |
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
+          echo "Android SDK location: $SDK_ROOT"
+          test -d "$SDK_ROOT" || {
+            echo "ERROR: Android SDK directory not found"
+            exit 1
+          }
+
       - name: Install Android SDK packages
+        shell: bash
         run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager --install \
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+
+          SDKMANAGER=$(find "$SDK_ROOT" \
+            -type f -name sdkmanager 2>/dev/null | head -n 1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found"
+            find "$SDK_ROOT" -maxdepth 5 -type d
+            exit 1
+          fi
+
+          echo "Found sdkmanager: $SDKMANAGER"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+
+          yes | "$SDKMANAGER" --licenses || true
+
+          "$SDKMANAGER" --install \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0"
@@ -45,12 +69,22 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Check project
+      - name: Check Android project
+        shell: bash
         run: |
-          echo "Project files:"
+          echo "Checking project structure..."
           ls -la
-          test -f settings.gradle -o -f settings.gradle.kts
-          test -d app
+
+          if [ ! -f settings.gradle ] && \
+             [ ! -f settings.gradle.kts ]; then
+            echo "ERROR: settings.gradle not found"
+            exit 1
+          fi
+
+          if [ ! -d app ]; then
+            echo "ERROR: app module not found"
+            exit 1
+          fi
 
       - name: Build Debug APK
         run: |
