@@ -2,9 +2,13 @@
 name: Build Android APK
 
 on:
-  workflow_dispatch:
   push:
-    branches: ["main"]
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -25,23 +29,39 @@ jobs:
 
       - name: Install Android SDK packages
         run: |
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          yes | sdkmanager --licenses || true
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
-      - name: Build debug APK
+      - name: Build Debug APK
         run: |
-          chmod +x gradlew 2>/dev/null || true
           if [ -f gradlew ]; then
-            ./gradlew assembleDebug
+            chmod +x gradlew
+            ./gradlew --no-daemon --stacktrace assembleDebug
           else
             mkdir -p /tmp/gradle
-            curl -L https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle/gradle.zip
+            curl -fL https://services.gradle.org/distributions/gradle-8.9-bin.zip \
+              -o /tmp/gradle/gradle.zip
             unzip -q /tmp/gradle/gradle.zip -d /tmp/gradle
-            /tmp/gradle/gradle-8.9/bin/gradle assembleDebug
+            /tmp/gradle/gradle-8.9/bin/gradle \
+              --no-daemon --stacktrace assembleDebug
           fi
+
+      - name: Verify APK
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: APK file not found!"
+            find . -name "*.apk"
+            exit 1
+          fi
+          ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: aalxyzbrowser-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
